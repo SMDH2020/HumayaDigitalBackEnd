@@ -282,5 +282,22 @@ namespace Postventa.Consultas.Dashboard
                 throw new Excepciones(System.Net.HttpStatusCode.InternalServerError, new { Mensaje = ex.Message });
             }
         }
+
+        public async Task<IEnumerable<mdl_historial_mensajes>> GetHistorialMensajesSerie(string serie)
+        {
+            try
+            {
+                var parametros = new DynamicParameters();
+                parametros.Add("serie", serie, System.Data.DbType.String);
+                FactoryConection factory = new FactoryConection(CadenaConexion);
+                IEnumerable<mdl_historial_mensajes> result = await factory.SQL.QueryAsync<mdl_historial_mensajes>("Postventa.Get_Historial_Mensajes", parametros, commandType: System.Data.CommandType.StoredProcedure);
+                factory.SQL.Close();
+                return result;
+            }
+            catch (System.Exception ex)
+            {
+                throw new Excepciones(System.Net.HttpStatusCode.InternalServerError, new { Mensaje = ex.Message });
+            }
+        }
     }
 }
