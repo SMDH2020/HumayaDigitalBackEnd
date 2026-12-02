@@ -18,5 +18,8 @@ namespace HD_CentroMonitoreo.Modelos
         public string senddate { get; set; }
         public string id_registro { get; set; }
         public int orden { get; set; }
+        public int? codigo_error { get; set; }
+        public string? texto_error { get; set; }
+        public string? solucion { get; set; }
     }
 }

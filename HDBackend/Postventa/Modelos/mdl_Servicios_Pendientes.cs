@@ -25,6 +25,10 @@
         public string comentario { get; set; }
         public string creador_comentario { get; set; }
         public string fecha_comentario { get; set; }
+        public string origen_horometro { get; set; }
+        public int? codigo_error { get; set; }
+        public string? texto_error { get; set; }
+        public string? solucion { get; set; }
 
     }
 }

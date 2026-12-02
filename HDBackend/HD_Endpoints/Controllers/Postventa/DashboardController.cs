@@ -422,5 +422,15 @@ namespace HD.Endpoints.Controllers.Postventa
             var result = await datos.obtenerOrden(folio);
             return Ok(result);
         }
+
+        [HttpGet]
+        [Route("/api/[controller]/[action]")]
+        public async Task<ActionResult> HistorialMensajesMantenimiento(string serie)
+        {
+            string CadenaConexion = Configuracion["ConnectionStrings:Servicio"];
+            AD_Obtener_Servicios_Pendientes datos = new AD_Obtener_Servicios_Pendientes(CadenaConexion);
+            var result = await datos.GetHistorialMensajesSerie(serie);
+            return Ok(result);
+        }
     }
 }
