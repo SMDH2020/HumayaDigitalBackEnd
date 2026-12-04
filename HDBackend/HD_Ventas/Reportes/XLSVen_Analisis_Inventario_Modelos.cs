@@ -5,8 +5,9 @@ using HD_Ventas.Modelos.AnalisisInventarioModelos;
 namespace HD_Ventas.Reportes
 {
     /// <summary>
-    /// Excel del reporte "Analizar tendencia de inventario". Replica la tabla de la pantalla con las mismas
-    /// reglas del front: existencia mensual, estado, avance, orden natural, grupos por linea y totales.
+    /// Excel del reporte "Analizar tendencia de inventario". Replica la tabla de la pantalla.
+    /// No calcula nada: estado, avance, existencia, grupos, orden, subtotales y total general
+    /// vienen ya calculados de Ventas.sp_Analisis_Inventario_Reporte (result sets 1 a 4).
     /// </summary>
     public class XLSVen_Analisis_Inventario_Modelos
     {
@@ -26,52 +27,15 @@ namespace HD_Ventas.Reportes
         private static readonly XLColor Ambar = XLColor.FromHtml("#B7791F");
         private static readonly XLColor Resaltado = XLColor.FromHtml("#FFE699");
 
-        // Acumulador: sirve igual para un modelo, para una linea y para el total general
-        private class Acum
+        // Valores ya listos para escribir una fila (modelo, grupo o total general)
+        private class Valores
         {
-            public int objetivo, vc, va, vcResto, objResto, inv, pedResto, difStock;
-            public int[] exist;
-            public int[] proy;
-            public Acum(int meses) { exist = new int[meses]; proy = new int[meses]; }
-            public int dif => va - vc;
-            public int difResto => objResto - vcResto;
-            public void Sumar(Acum o)
-            {
-                objetivo += o.objetivo; vc += o.vc; va += o.va;
-                vcResto += o.vcResto; objResto += o.objResto;
-                inv += o.inv; pedResto += o.pedResto; difStock += o.difStock;
-                for (int i = 0; i < exist.Length; i++) { exist[i] += o.exist[i]; proy[i] += o.proy[i]; }
-            }
-        }
-
-        // Orden natural: 3028EN antes de 3028ENDT, 2 antes de 10
-        private class OrdenNatural : IComparer<string?>
-        {
-            public int Compare(string? a, string? b)
-            {
-                a ??= ""; b ??= "";
-                int i = 0, j = 0;
-                while (i < a.Length && j < b.Length)
-                {
-                    if (char.IsDigit(a[i]) && char.IsDigit(b[j]))
-                    {
-                        int si = i; while (i < a.Length && char.IsDigit(a[i])) i++;
-                        int sj = j; while (j < b.Length && char.IsDigit(b[j])) j++;
-                        string na = a.Substring(si, i - si).TrimStart('0');
-                        string nb = b.Substring(sj, j - sj).TrimStart('0');
-                        if (na.Length != nb.Length) return na.Length.CompareTo(nb.Length);
-                        int c = string.CompareOrdinal(na, nb);
-                        if (c != 0) return c;
-                    }
-                    else
-                    {
-                        int c = char.ToUpperInvariant(a[i]).CompareTo(char.ToUpperInvariant(b[j]));
-                        if (c != 0) return c;
-                        i++; j++;
-                    }
-                }
-                return (a.Length - i).CompareTo(b.Length - j);
-            }
+            public int objetivo, vc, va, dif, vcResto, objResto, difResto, inv, pedResto, difStock;
+            public int? avance;
+            public decimal? meses;
+            public bool mesesRojo;
+            public int[] exist = Array.Empty<int>();
+            public int[] proy = Array.Empty<int>();
         }
 
         private static List<(int ejercicio, int periodo)> ListaMeses(int inicio, int fin)
@@ -92,6 +56,24 @@ namespace HD_Ventas.Reportes
         public static string TituloPorDefecto(int inicio_tendencia, int fin_tendencia)
             => $"Analizar tendencia de inventario - {Mes(inicio_tendencia % 100)} {inicio_tendencia / 100} - {Mes(fin_tendencia % 100)} {fin_tendencia / 100}";
 
+        private static Valores DeTotales(mdl_AnalisisInventarioModelos_Reporte_Totales? t, Dictionary<int, mdl_AnalisisInventarioModelos_Reporte_TotalesMes> mesesDelGrupo, List<(int ejercicio, int periodo)> meses)
+        {
+            var v = new Valores { exist = new int[meses.Count], proy = new int[meses.Count] };
+            if (t != null)
+            {
+                v.objetivo = t.objetivo ?? 0; v.vc = t.venta_comparativo_corte ?? 0; v.va = t.venta_actual_corte ?? 0; v.dif = t.dif_corte ?? 0;
+                v.vcResto = t.venta_comparativo_resto ?? 0; v.objResto = t.objetivo_resto ?? 0; v.difResto = t.dif_objetivo_resto ?? 0;
+                v.inv = t.inventario_actual ?? 0; v.pedResto = t.pedidos_resto ?? 0; v.difStock = t.diferencia_stock ?? 0;
+                v.avance = t.avance_objetivo; v.meses = t.meses_inventario; v.mesesRojo = t.meses_en_rojo == 1;
+            }
+            for (int i = 0; i < meses.Count; i++)
+            {
+                if (mesesDelGrupo.TryGetValue(meses[i].ejercicio * 100 + meses[i].periodo, out var tm))
+                { v.exist[i] = tm.existencia ?? 0; v.proy[i] = tm.proyectado ?? 0; }
+            }
+            return v;
+        }
+
         public static Task<DocResult> GenerarExcel(mdl_AnalisisInventarioModelos_Reporte_View data, string? titulo,
             int inicio_tendencia, int fin_tendencia, int inicio_resto, int fin_resto,
             int inicio_proyeccion, int fin_proyeccion, int comparativo)
@@ -103,51 +85,21 @@ namespace HD_Ventas.Reportes
 
                 var meses = ListaMeses(inicio_proyeccion, fin_proyeccion);
                 int nM = meses.Count;
-                int mesesResto = ListaMeses(inicio_resto, fin_resto).Count;
                 bool cruzaAnio = meses.Select(x => x.ejercicio).Distinct().Count() > 1;
                 string Etiqueta((int ejercicio, int periodo) x) => cruzaAnio ? $"{Mes(x.periodo)} {x.ejercicio % 100:00}" : Mes(x.periodo);
 
-                // detalle indexado por llave y por ejercicio*100+periodo (los meses sin valores no vienen = 0)
+                // detalle por llave y mes (existencia, proyectado)
                 var detalle = data.detalle
                     .GroupBy(d => d.llave ?? "")
                     .ToDictionary(g => g.Key, g => g.GroupBy(x => x.ejercicio * 100 + x.periodo).ToDictionary(k => k.Key, k => k.First()));
 
-                // ---- calculo por modelo ----
-                var filas = new List<(mdl_AnalisisInventarioModelos_Reporte m, Acum a, string estado)>();
-                foreach (var m in data.modelos)
-                {
-                    var a = new Acum(nM)
-                    {
-                        objetivo = m.objetivo, vc = m.venta_comparativo_corte, va = m.venta_actual_corte,
-                        vcResto = m.venta_comparativo_resto, objResto = m.objetivo_resto,
-                        inv = m.inventario_actual, pedResto = m.pedidos_resto, difStock = m.diferencia_stock
-                    };
-                    detalle.TryGetValue(m.llave ?? "", out var det);
-
-                    // existencia(1) = inventario_proyeccion + pedidos + proyectado - objetivo; luego acumulada
-                    int existencia = m.inventario_proyeccion;
-                    int objetivoProy = 0, pedidosProy = 0;
-                    bool faltante = false;
-                    for (int i = 0; i < nM; i++)
-                    {
-                        int obj = 0, ped = 0, proy = 0;
-                        if (det != null && det.TryGetValue(meses[i].ejercicio * 100 + meses[i].periodo, out var d))
-                        { obj = d.objetivo; ped = d.pedidos; proy = d.proyectado; }
-                        existencia = existencia + ped + proy - obj;
-                        a.exist[i] = existencia;
-                        a.proy[i] = proy;
-                        objetivoProy += obj;
-                        pedidosProy += ped;
-                        if (existencia < 0) faltante = true;
-                    }
-
-                    // Estado: gana el primero que se cumpla (proyectado NO cuenta en "Sin venta est.")
-                    string estado = faltante ? "Faltante"
-                        : (objetivoProy == 0 && m.inventario_proyeccion + pedidosProy > 0) ? "Sin venta est."
-                        : (objetivoProy == 0) ? "Sin movimiento"
-                        : "En equilibrio";
-                    filas.Add((m, a, estado));
-                }
+                // totales por grupo (result set 3) y por grupo y mes (result set 4)
+                var totalesGrupo = data.totales.Where(t => t.es_total_general == 0).GroupBy(t => t.grupo).ToDictionary(g => g.Key, g => g.First());
+                var totalGeneral = data.totales.FirstOrDefault(t => t.es_total_general == 1);
+                var totalesMesGrupo = data.totalesMes.Where(t => t.es_total_general == 0)
+                    .GroupBy(t => t.grupo).ToDictionary(g => g.Key, g => g.GroupBy(x => x.ejercicio * 100 + x.periodo).ToDictionary(k => k.Key, k => k.First()));
+                var totalesMesGeneral = data.totalesMes.Where(t => t.es_total_general == 1)
+                    .GroupBy(x => x.ejercicio * 100 + x.periodo).ToDictionary(k => k.Key, k => k.First());
 
                 using (var workbook = new XLWorkbook())
                 {
@@ -203,51 +155,62 @@ namespace HD_Ventas.Reportes
                     renglon++;
                     int primerRenglonDatos = renglon;
 
-                    // ---- cuerpo: lineas del catalogo (orden natural), luego "Sin linea", luego "No registrados" ----
-                    var orden = new OrdenNatural();
-                    var grupos = filas
-                        .GroupBy(f => f.m.en_catalogo == 0 ? (tipo: 2, nombre: "No registrados en Modelos")
-                                    : string.IsNullOrWhiteSpace(f.m.linea) ? (tipo: 1, nombre: "Sin línea")
-                                    : (tipo: 0, nombre: f.m.linea!.Trim()))
-                        .OrderBy(g => g.Key.tipo)
-                        .ThenBy(g => g.Key.nombre, orden);
+                    // ---- cuerpo: los modelos ya vienen ordenados; se agrupan en el orden que llegan ----
+                    var grupos = data.modelos
+                        .GroupBy(m => (orden: m.orden_grupo ?? 1, nombre: string.IsNullOrWhiteSpace(m.grupo) ? "Sin línea" : m.grupo!.Trim()))
+                        .ToList();
 
-                    var total = new Acum(nM);
                     foreach (var grupo in grupos)
                     {
-                        var lista = grupo.OrderBy(f => f.m.modelo, orden).ToList();
-                        var sub = new Acum(nM);
-                        foreach (var f in lista) sub.Sumar(f.a);
-                        total.Sumar(sub);
+                        var lista = grupo.ToList();
+                        totalesGrupo.TryGetValue(grupo.Key.nombre, out var tg);
+                        totalesMesGrupo.TryGetValue(grupo.Key.nombre, out var tmg);
+                        var sub = DeTotales(tg, tmg ?? new Dictionary<int, mdl_AnalisisInventarioModelos_Reporte_TotalesMes>(), meses);
 
-                        string etiquetaGrupo = grupo.Key.tipo == 0 ? $"Línea {grupo.Key.nombre}" : grupo.Key.nombre;
+                        string etiquetaGrupo = grupo.Key.orden == 1 ? $"Línea {grupo.Key.nombre}" : grupo.Key.nombre;
                         var rg = sheet.Range(renglon, 1, renglon, colTotal);
                         rg.Style.Fill.BackgroundColor = VerdeClaro;
                         rg.Style.Font.Bold = true;
-                        EscribirFila(sheet, renglon, $"{etiquetaGrupo}  ·  {lista.Count} modelos", null, sub, null, true, nM, mesesResto);
+                        EscribirFila(sheet, renglon, $"{etiquetaGrupo}  ·  {lista.Count} modelos", null, sub, true, nM);
                         renglon++;
 
-                        foreach (var f in lista)
+                        foreach (var m in lista)
                         {
-                            EscribirFila(sheet, renglon, f.m.modelo ?? "", f.estado, f.a, f.m.meses_inventario, false, nM, mesesResto);
+                            var v = new Valores
+                            {
+                                objetivo = m.objetivo, vc = m.venta_comparativo_corte, va = m.venta_actual_corte, dif = m.dif_corte,
+                                vcResto = m.venta_comparativo_resto, objResto = m.objetivo_resto, difResto = m.dif_objetivo_resto,
+                                inv = m.inventario_actual, pedResto = m.pedidos_resto, difStock = m.diferencia_stock,
+                                avance = m.avance_objetivo, meses = m.meses_inventario, mesesRojo = m.meses_en_rojo == 1,
+                                exist = new int[nM], proy = new int[nM]
+                            };
+                            detalle.TryGetValue(m.llave ?? "", out var det);
+                            for (int i = 0; i < nM; i++)
+                            {
+                                if (det != null && det.TryGetValue(meses[i].ejercicio * 100 + meses[i].periodo, out var d))
+                                { v.exist[i] = d.existencia; v.proy[i] = d.proyectado; }
+                            }
+
+                            EscribirFila(sheet, renglon, m.modelo ?? "", m.estado ?? "", v, false, nM);
                             var cm = sheet.Cell(renglon, 1);
                             cm.Style.Font.Bold = true;
-                            if (f.m.en_catalogo == 0)
+                            if (m.en_catalogo == 0)
                             {
                                 cm.Style.Fill.BackgroundColor = Resaltado;
                                 cm.Style.Font.FontColor = Rojo;
-                                if (!string.IsNullOrEmpty(f.m.advertencia)) cm.CreateComment().AddText(f.m.advertencia);
+                                if (!string.IsNullOrEmpty(m.advertencia)) cm.CreateComment().AddText(m.advertencia);
                             }
                             renglon++;
                         }
                     }
 
-                    // ---- total general ----
+                    // ---- total general (viene de SQL) ----
+                    var vt = DeTotales(totalGeneral, totalesMesGeneral, meses);
                     var rt = sheet.Range(renglon, 1, renglon, colTotal);
                     rt.Style.Fill.BackgroundColor = Gris;
                     rt.Style.Font.Bold = true;
                     rt.Style.Border.TopBorder = XLBorderStyleValues.Medium;
-                    EscribirFila(sheet, renglon, "Total general", null, total, null, true, nM, mesesResto);
+                    EscribirFila(sheet, renglon, "Total general", null, vt, true, nM);
 
                     // ---- formato general ----
                     sheet.Range(primerRenglonDatos, 3, renglon, colTotal).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center;
@@ -286,10 +249,10 @@ namespace HD_Ventas.Reportes
             }
         }
 
-        private static void EscribirFila(IXLWorksheet sheet, int r, string etiqueta, string? estado, Acum a, decimal? meses, bool esResumen, int nM, int mesesResto)
+        private static void EscribirFila(IXLWorksheet sheet, int r, string etiqueta, string? estado, Valores a, bool esResumen, int nM)
         {
             sheet.Cell(r, 1).Value = etiqueta;
-            if (estado != null)
+            if (!string.IsNullOrEmpty(estado))
             {
                 var ce = sheet.Cell(r, 2);
                 ce.Value = estado;
@@ -308,14 +271,13 @@ namespace HD_Ventas.Reportes
             Numero(sheet, r, 5, a.va);
             Dif(sheet, r, 6, a.dif);
 
-            // Avance = round(venta_actual / objetivo * 100); verde >= 70 %, ambar si es menor; sin objetivo = "—"
-            if (a.objetivo > 0)
+            // Avance (viene de SQL): verde >= 70 %, ambar si es menor; NULL = "—"
+            if (a.avance.HasValue)
             {
-                double pct = Math.Round((double)a.va / a.objetivo * 100, MidpointRounding.AwayFromZero);
                 var c = sheet.Cell(r, 7);
-                c.Value = pct / 100;
+                c.Value = a.avance.Value / 100.0;
                 c.Style.NumberFormat.Format = "0%";
-                c.Style.Font.FontColor = pct >= 70 ? Verde : Ambar;
+                c.Style.Font.FontColor = a.avance.Value >= 70 ? Verde : Ambar;
             }
             else sheet.Cell(r, 7).Value = "—";
 
@@ -324,17 +286,17 @@ namespace HD_Ventas.Reportes
             Dif(sheet, r, 10, a.difResto);
 
             Numero(sheet, r, 11, a.inv);
-            sheet.Cell(r, 11).Style.Fill.BackgroundColor = esResumen ? sheet.Cell(r, 11).Style.Fill.BackgroundColor : Amarillo;
+            if (!esResumen) sheet.Cell(r, 11).Style.Fill.BackgroundColor = Amarillo;
             Numero(sheet, r, 12, a.pedResto);
             Dif(sheet, r, 13, a.difStock);
 
-            // Meses estimados: 1 decimal, rojo si es menor a los meses del rango del resto; vacio en subtotales/total
-            if (!esResumen && meses.HasValue)
+            // Meses estimados: un decimal; rojo cuando SQL lo indica (meses_en_rojo = 1)
+            if (a.meses.HasValue)
             {
                 var c = sheet.Cell(r, 14);
-                c.Value = meses.Value;
+                c.Value = a.meses.Value;
                 c.Style.NumberFormat.Format = "0.0";
-                if (meses.Value < mesesResto) c.Style.Font.FontColor = Rojo;
+                if (a.mesesRojo) c.Style.Font.FontColor = Rojo;
             }
             else sheet.Cell(r, 14).Value = "—";
 

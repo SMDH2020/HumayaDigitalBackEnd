@@ -1,4 +1,5 @@
-﻿using Dapper;
+using Dapper;
+using Newtonsoft.Json;
 using HD.AccesoDatos;
 using HD_Ventas.Modelos.AnalisisInventarioModelos;
 using System.Data.SqlClient;
@@ -37,8 +38,21 @@ namespace HD_Ventas.Consultas.AnalisisInventarioModelos
                 };
                 var resultSets = await factory.SQL.QueryMultipleAsync("Ventas.sp_Analisis_Inventario_Reporte", parametros, commandType: System.Data.CommandType.StoredProcedure);
                 mdl_AnalisisInventarioModelos_Reporte_View result = new mdl_AnalisisInventarioModelos_Reporte_View();
-                result.modelos = resultSets.Read<mdl_AnalisisInventarioModelos_Reporte>().ToList();
+
+                // Result set 1: si trae una sola columna "Mensaje" es un error controlado del SP (400) y no se leen los demas
+                var primero = resultSets.Read().ToList();
+                if (primero.Count == 1)
+                {
+                    var fila = (IDictionary<string, object>)primero[0];
+                    if (fila.Count == 1 && string.Equals(fila.Keys.First(), "Mensaje", StringComparison.OrdinalIgnoreCase))
+                        throw new Excepciones(System.Net.HttpStatusCode.BadRequest, new { Mensaje = Convert.ToString(fila.Values.First()) });
+                }
+                result.modelos = JsonConvert.DeserializeObject<List<mdl_AnalisisInventarioModelos_Reporte>>(JsonConvert.SerializeObject(primero)) ?? new List<mdl_AnalisisInventarioModelos_Reporte>();
+
+                // Result sets 2, 3 y 4 en orden
                 result.detalle = resultSets.Read<mdl_AnalisisInventarioModelos_Reporte_Detalle>().ToList();
+                result.totales = resultSets.Read<mdl_AnalisisInventarioModelos_Reporte_Totales>().ToList();
+                result.totalesMes = resultSets.Read<mdl_AnalisisInventarioModelos_Reporte_TotalesMes>().ToList();
                 factory.SQL.Close();
                 return result;
             }
@@ -46,6 +60,11 @@ namespace HD_Ventas.Consultas.AnalisisInventarioModelos
             {
                 factory.SQL.Close();
                 throw new Excepciones(System.Net.HttpStatusCode.BadRequest, new { Mensaje = ex.Message });
+            }
+            catch (Excepciones)
+            {
+                factory.SQL.Close();
+                throw;
             }
             catch (Exception ex)
             {
