@@ -1,4 +1,4 @@
-﻿namespace HD_Ventas.Modelos.AnalisisInventarioModelos
+namespace HD_Ventas.Modelos.AnalisisInventarioModelos
 {
     /// <summary>
     /// Primer result set del reporte: una fila por modelo. Los nombres de las propiedades son exactamente
@@ -37,5 +37,22 @@
 
         // NULL si esta en catalogo; si no, texto tipo "No registrado en Modelos, pero aparece en: ..."
         public string? advertencia { get; set; }
+
+        // ---- Calculados en SQL (el front y el Excel ya no los calculan) ----
+
+        // ROUND(venta_actual_corte / objetivo * 100). NULL si objetivo = 0 (mostrar "—")
+        public int? avance_objetivo { get; set; }
+
+        // 'Faltante', 'Sin venta est.', 'Sin movimiento' o 'En equilibrio'
+        public string? estado { get; set; }
+
+        // 1 = pintar "Meses estimados" en rojo
+        public int? meses_en_rojo { get; set; }
+
+        // Linea del catalogo, 'Sin línea' o 'No registrados en Modelos'
+        public string? grupo { get; set; }
+
+        // 1 = lineas del catalogo, 2 = Sin linea, 3 = No registrados
+        public int? orden_grupo { get; set; }
     }
 }
