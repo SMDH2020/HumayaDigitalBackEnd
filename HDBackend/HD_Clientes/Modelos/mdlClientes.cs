@@ -52,6 +52,7 @@ namespace HD.Clientes.Modelos
         public string? idvendedor { get; set; } = "";
         public string? cliente_principal { get; set; }
         public int? estatus_cliente { get; set; }
+        public bool cliente_actualizado { get; set; }
         public int? origen { get; set; }
         public int? tipo_cliente { get; set; }
         public int? nivel_tecnologia { get; set; }

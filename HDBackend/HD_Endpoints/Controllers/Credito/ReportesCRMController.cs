@@ -40,6 +40,17 @@ namespace HD.Endpoints.Controllers.Credito
 
         [HttpGet]
         [Route("/api/[controller]/[action]")]
+        public async Task<ActionResult> ReporteInformacionActualizada(string actualizado, string adr, string sucursal)
+        {
+            string CadenaConexion = Configuracion["ConnectionStrings:Servicio"];
+            AD_Reporte_Informacion_ActualizadaCRM datos = new AD_Reporte_Informacion_ActualizadaCRM(CadenaConexion);
+            int usuario = int.Parse(Sesion.usuario());
+            var result = await datos.Listado(actualizado, adr, sucursal, usuario);
+            return Ok(result);
+        }
+
+        [HttpGet]
+        [Route("/api/[controller]/[action]")]
         public async Task<ActionResult> ReporteGeolocalizacion(string geolocalizacion, string adr, string sucursal)
         {
             string CadenaConexion = Configuracion["ConnectionStrings:Servicio"];

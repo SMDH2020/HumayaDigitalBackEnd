@@ -14,6 +14,7 @@ namespace HD.Clientes.Modelos.CRM
         public string tipo_persona { get; set; }
         public string? principal { get; set; }
         public string? estatus_cliente { get; set; }
+        public bool cliente_actualizado { get; set; }
         public string? origen_cliente { get; set; }
         public string? tipo_cliente { get; set; }
         public int idvendedor { get; set; }

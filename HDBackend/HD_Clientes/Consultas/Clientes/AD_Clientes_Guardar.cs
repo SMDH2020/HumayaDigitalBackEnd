@@ -34,6 +34,7 @@ namespace HD.Clientes.Consultas.Clientes
                     usuario = mdl.usuario,
                     cliente_principal = mdl.cliente_principal,
                     estatus_cliente = mdl.estatus_cliente,
+                    cliente_actualizado = mdl.cliente_actualizado,
                     origen = mdl.origen,
                     tipo_cliente = mdl.tipo_cliente,
                     nivel_tecnologia = mdl.nivel_tecnologia,
