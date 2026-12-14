@@ -108,6 +108,18 @@ namespace HD.Endpoints.Controllers.Credito
 
         [HttpGet]
         [Route("/api/[controller]/[action]")]
+        public async Task<ActionResult> ImprimirExcelReporteInformacionActualizada(string actualizado, string adr, string sucursal)
+        {
+            string CadenaConexion = Configuracion["ConnectionStrings:Servicio"];
+            AD_Reporte_Informacion_ActualizadaCRM datos = new AD_Reporte_Informacion_ActualizadaCRM(CadenaConexion);
+            int usuario = int.Parse(Sesion.usuario());
+            var result = await datos.Listado(actualizado, adr, sucursal, usuario);
+            var docresult = await XLS_Reporte_Informacion_Actualizada.GenerarExcel(result.listado);
+            return Ok(docresult);
+        }
+
+        [HttpGet]
+        [Route("/api/[controller]/[action]")]
         public async Task<ActionResult> ImprimirExcelReporteGeolocalizacion(string geolocalizacion, string adr, string sucursal)
         {
             string CadenaConexion = Configuracion["ConnectionStrings:Servicio"];
