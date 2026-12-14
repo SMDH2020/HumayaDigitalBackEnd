@@ -224,5 +224,18 @@ namespace HD.Endpoints.Controllers.Auditoria.Programar_Inventario
             return Ok(rpt);
 
         }
+
+        [HttpGet]
+        [Route("/api/[controller]/[action]")]
+        public async Task<IActionResult> JustificacionesAuditorExcel(string? folio)
+        {
+            string CadenaConexion = Configuracion["ConnectionStrings:Servicio"];
+            AD_JustificacionesAuditor_PDF datos = new AD_JustificacionesAuditor_PDF(CadenaConexion);
+            var result = await datos.Listado(folio);
+
+            var docresult = await XLS_Reporte_Justificaciones_Auditor.GenerarExcel(result, folio);
+
+            return Ok(docresult);
+        }
     }
 }
